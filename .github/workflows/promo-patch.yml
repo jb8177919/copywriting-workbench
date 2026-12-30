@@ -1,0 +1,64 @@
+name: promo-patch
+on:
+  push:
+    paths:
+      - "data/patch/*.json"
+permissions:
+  contents: write
+concurrency:
+  group: promo-patch
+  cancel-in-progress: false
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deep-merge patch parts into promo.json
+        run: |
+          python3 <<'PY'
+          import json, glob, datetime
+  
+          def dm(a, b):
+              if isinstance(a, dict) and isinstance(b, dict):
+                  out = dict(a)
+                  for k, v in b.items():
+                      out[k] = dm(a[k], v) if k in a else v
+                  return out
+              if isinstance(a, list) and isinstance(b, list) and b and all(isinstance(x, dict) and 'id' in x for x in b):
+                  out = [dict(x) for x in a]
+                  idx = {x.get('id'): i for i, x in enumerate(out)}
+                  for it in b:
+                      i = idx.get(it['id'])
+                      if i is None:
+                          out.append(it)
+                      else:
+                          out[i] = dm(out[i], it)
+                  return out
+              return b
+  
+          p = 'promo.json'
+          d = json.load(open(p, encoding='utf-8'))
+          changed = False
+          for f in sorted(glob.glob('data/patch/*.json')):
+              part = json.load(open(f, encoding='utf-8'))
+              for pr in part.get('projects', []):
+                  found = False
+                  for i, x in enumerate(d['projects']):
+                      if x['id'] == pr['id']:
+                          d['projects'][i] = dm(x, pr)
+                          found = True
+                          break
+                  if not found:
+                      d['projects'].append(pr)
+                  changed = True
+          if changed:
+              d['updatedAt'] = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).isoformat(timespec='seconds')
+              open(p, 'w', encoding='utf-8').write(json.dumps(d, ensure_ascii=False, separators=(',', ':')))
+          print('changed', changed)
+          PY
+      - name: Commit
+        run: |
+          git config user.name 'promo-sync-bot'
+          git config user.email 'promo-sync@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'nothing to commit'; else git commit -m '文案台：局部补写 promo.json（data/patch）' && git push; fi
