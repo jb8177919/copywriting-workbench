@@ -17,7 +17,6 @@ jobs:
         run: |
           python3 <<'PY'
           import json, glob, datetime
-  
           def dm(a, b):
               if isinstance(a, dict) and isinstance(b, dict):
                   out = dict(a)
@@ -35,7 +34,6 @@ jobs:
                           out[i] = dm(out[i], it)
                   return out
               return b
-  
           p = 'promo.json'
           d = json.load(open(p, encoding='utf-8'))
           changed = False
